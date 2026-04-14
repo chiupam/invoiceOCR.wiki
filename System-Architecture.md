@@ -1,13 +1,13 @@
-# 系统架构 | System Architecture
+# 🏗️ 系统架构
 
 本文档描述发票OCR管理系统的整体架构设计、关键模块及其交互。
 
-## 总体架构 | Overall Architecture
+## 总体架构
 
 发票OCR管理系统采用经典的Web应用三层架构：
 
 1. **表现层**：基于Flask框架的Web界面和API接口
-2. **业务逻辑层**：发票识别、数据处理、项目管理等核心业务逻辑
+2. **业务逻辑层**：发票识别、数据处理、项目管理、认证授权等核心业务逻辑
 3. **数据持久层**：基于SQLite的数据存储和访问
 
 系统架构图如下：
@@ -21,6 +21,12 @@
                v
 +----------------------------------+
 |           Flask Web应用           |
+|  +----------------------------+  |
+|  |     认证中间件 (Flask-Login)|  |
+|  +----------------------------+  |
+|  |     CSRF防护 (Flask-WTF)    |  |
+|  +----------------------------+  |
+|  |     请求限流 (Flask-Limiter)|  |
 |  +----------------------------+  |
 |  |         路由和控制器层       |  |
 |  +----------------------------+  |
@@ -44,6 +50,8 @@
 |  +----------------------------+  |
 |  |      数据导出模块            |  |
 |  +----------------------------+  |
+|  |      用户认证模块            |  |
+|  +----------------------------+  |
 +----------------------------------+
                |
                v
@@ -65,14 +73,16 @@
 +----------------------------------+
 ```
 
-## 模块划分 | Module Breakdown
+## 模块划分
 
 ### 1. 核心应用模块 (app/)
 
-- **`app/__init__.py`**: 应用工厂，创建和初始化Flask应用
-- **`app/models.py`**: 数据模型定义(Invoice, Project, InvoiceItem)
-- **`app/routes.py`**: Web路由和控制器
-- **`app/forms.py`**: 表单定义和验证
+- **`app/__init__.py`**: 应用工厂，创建和初始化Flask应用（含Flask-Login/CSRFProtect/Limiter）
+- **`app/models.py`**: 数据模型定义（Invoice, Project, InvoiceItem, User）
+- **`app/routes.py`**: 主Web路由和控制器（所有路由需@login_required）
+- **`app/auth.py`**: 认证蓝图（登录/设置/MFA/密码管理）
+- **`app/config.py`**: 应用配置
+- **`app/utils.py`**: 辅助函数
 
 ### 2. 业务逻辑模块 (core/)
 
@@ -96,13 +106,29 @@
 ### 5. 模板 (app/templates/)
 
 - **`app/templates/base.html`**: 基础模板
+- **`app/templates/auth/`**: 认证模板目录（8个模板文件）
+- **`app/templates/errors/`**: 错误页面模板
 - **`app/templates/index.html`**: 主页
 - **`app/templates/invoice_*.html`**: 发票相关页面
 - **`app/templates/project_*.html`**: 项目相关页面
 
-## 数据流图 | Data Flow Diagram
+## 技术栈
 
-下面是系统的主要数据流：
+| 类别 | 技术 | 版本 |
+|------|------|------|
+| 后端框架 | Flask | 2.0.1 |
+| 数据库 | SQLite (SQLAlchemy) | - |
+| 认证 | Flask-Login | 0.6.3+ |
+| 密码加密 | bcrypt | 4.0.0+ |
+| CSRF防护 | Flask-WTF | 1.2.1+ |
+| 请求限流 | Flask-Limiter | 3.5.0+ |
+| 两步验证 | pyotp | 2.9.0+ |
+| 二维码 | qrcode | 7.4+ |
+| OCR | 腾讯云OCR API | - |
+| 前端 | Bootstrap 5 | - |
+| 容器化 | Docker | - |
+
+## 数据流图
 
 ### 发票识别流程
 
@@ -131,248 +157,82 @@
                     +-------------+
 ```
 
-### 项目管理流程
+### 认证流程
 
 ```
 +-------------+     +-------------+     +-------------+
-|   创建项目   | --> |   保存项目    | --> |   显示项目  |
-|             |     |   到数据库    |     |   列表      |
+|   用户访问   | --> |  检查登录   | --> |  已登录？    |
+|   系统页面   |     |  状态       |     |             |
 +-------------+     +-------------+     +-------------+
-                                              |
-                                              v
+                         |                 |
+                    未登录 |           已登录 |
+                         v                 v
++-------------+     +-------------+   +-------------+
+|  有用户账户？ | --> |  密码设置   |   |  正常访问   |
+|             |     |  页面       |   |  系统功能   |
++-------------+     +-------------+   +-------------+
+       |
+  有用户 |
+       v
 +-------------+     +-------------+     +-------------+
-|   更新项目   | <-- |   编辑项目    | <-- |   选择项目   |
-|   数据       |    |   信息       |     |             |
-+-------------+     +-------------+     +-------------+
-```
-
-### 发票分类流程
-
-```
-+-------------+     +-------------+     +-------------+
-|  查看未分类   | --> |   选择发票   | --> |   选择目标   |
-|   发票       |     |             |     |   项目      |
-+-------------+     +-------------+     +-------------+
-                                              |
-                                              v
-+-------------+     +-------------+     +-------------+
-|   更新项目   | <-- |   更新发票    | <-- |   确认分类   |
-|   统计       |     |   归属       |     |             |
+|  密码登录   | --> |  MFA验证    | --> |  登录成功   |
+|  页面       |     |  (如已启用)  |     |             |
 +-------------+     +-------------+     +-------------+
 ```
 
-## 数据模型 | Data Models
+## 数据模型
 
 系统使用SQLAlchemy ORM管理以下数据模型：
 
-### Invoice (发票)
+### User (用户)
 
 ```python
-class Invoice(db.Model):
+class User(UserMixin, db.Model):
+    __tablename__ = 'users'
     id = db.Column(db.Integer, primary_key=True)
-    invoice_code = db.Column(db.String(20))  # 发票代码
-    invoice_number = db.Column(db.String(20))  # 发票号码
-    invoice_date = db.Column(db.Date)  # 开票日期
-    total_amount = db.Column(db.Float)  # 合计金额
-    tax_amount = db.Column(db.Float)  # 税额
-    seller_name = db.Column(db.String(100))  # 销售方名称
-    seller_tax_number = db.Column(db.String(20))  # 销售方税号
-    buyer_name = db.Column(db.String(100))  # 购买方名称
-    buyer_tax_number = db.Column(db.String(20))  # 购买方税号
-    image_path = db.Column(db.String(200))  # 图片路径
-    project_id = db.Column(db.Integer, db.ForeignKey('project.id'))  # 项目ID
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)  # 创建时间
-    items = db.relationship('InvoiceItem', backref='invoice', lazy=True)  # 发票明细项
+    username = db.Column(db.String(80), unique=True, nullable=False, index=True)
+    email = db.Column(db.String(120), unique=True, nullable=False, index=True)
+    password_hash = db.Column(db.String(256), nullable=False)
+    is_admin = db.Column(db.Boolean, default=True, nullable=False)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    mfa_enabled = db.Column(db.Boolean, default=False, nullable=False)
+    mfa_secret = db.Column(db.String(32), nullable=True)
+    failed_login_count = db.Column(db.Integer, default=0, nullable=False)
+    locked_until = db.Column(db.DateTime, nullable=True)
+    last_login_at = db.Column(db.DateTime, nullable=True)
+    last_login_ip = db.Column(db.String(45), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.now, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.now, onupdate=datetime.now, nullable=False)
 ```
+
+### Invoice (发票)
+
+发票数据模型，包含发票代码、号码、金额、日期、税额等字段。
 
 ### Project (项目)
 
-```python
-class Project(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(100), nullable=False)  # 项目名称
-    description = db.Column(db.Text)  # 项目描述
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)  # 创建时间
-    invoices = db.relationship('Invoice', backref='project', lazy=True)  # 关联的发票
-```
+项目分类模型，用于对发票进行分组管理。
 
 ### InvoiceItem (发票明细项)
 
-```python
-class InvoiceItem(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    invoice_id = db.Column(db.Integer, db.ForeignKey('invoice.id'), nullable=False)  # 所属发票ID
-    name = db.Column(db.String(100))  # 商品名称
-    specification = db.Column(db.String(100))  # 规格型号
-    unit = db.Column(db.String(20))  # 单位
-    quantity = db.Column(db.Float)  # 数量
-    unit_price = db.Column(db.Float)  # 单价
-    amount = db.Column(db.Float)  # 金额
-    tax_rate = db.Column(db.Float)  # 税率
-```
+发票明细项模型，包含商品名称、规格型号、单位、数量、单价、金额、税率等字段。
 
-## 关键技术说明 | Key Technologies
+## 安全架构
 
-### 1. OCR识别
+v1.4 引入了完整的安全体系：
 
-系统使用腾讯云OCR API进行增值税发票自动识别，关键实现在`core/ocr_process.py`：
+| 安全层 | 技术 | 说明 |
+|--------|------|------|
+| 认证 | Flask-Login + bcrypt | 密码登录，bcrypt(rounds=12)加密 |
+| 授权 | @login_required | 所有路由需登录后访问 |
+| MFA | pyotp (TOTP) | 兼容Google Authenticator |
+| CSRF | Flask-WTF CSRFProtect | 全局表单和AJAX防护 |
+| 限流 | Flask-Limiter | GET 60/min, POST 20/min |
+| 会话 | HttpOnly + Secure + SameSite | 7天过期，记住我30天 |
+| 锁定 | 5次失败锁定15分钟 | 实时倒计时+自动解锁 |
+| 审计 | security.log | 记录所有安全敏感操作 |
 
-```python
-def recognize_vat_invoice(image_path):
-    """
-    识别增值税发票
-    :param image_path: 发票图片路径
-    :return: 识别结果字典
-    """
-    try:
-        # 初始化腾讯云OCR客户端
-        cred = credential.Credential(os.environ.get("TENCENTCLOUD_SECRET_ID"), 
-                                    os.environ.get("TENCENTCLOUD_SECRET_KEY"))
-        client = ocr_client.OcrClient(cred, "ap-guangzhou")
-        
-        # 读取图片文件并编码
-        with open(image_path, 'rb') as f:
-            image_data = base64.b64encode(f.read()).decode('utf-8')
-        
-        # 调用API
-        req = models.VatInvoiceOCRRequest()
-        req.ImageBase64 = image_data
-        resp = client.VatInvoiceOCR(req)
-        
-        # 解析API返回结果
-        result = json.loads(resp.to_json_string())
-        
-        # 格式化处理识别结果
-        invoice_data = format_vat_invoice_data(result)
-        return invoice_data
-    except Exception as e:
-        app.logger.error(f"OCR识别失败: {str(e)}")
-        return None
-```
-
-### 2. 数据处理与展示
-
-系统使用Chart.js进行数据可视化，关键实现在`app/static/js/index.js`：
-
-```javascript
-function renderStatisticsChart(data) {
-    const ctx = document.getElementById('statisticsChart').getContext('2d');
-    
-    new Chart(ctx, {
-        type: 'bar',
-        data: {
-            labels: data.labels,
-            datasets: [{
-                label: '发票总额(元)',
-                data: data.amounts,
-                backgroundColor: 'rgba(54, 162, 235, 0.5)',
-                borderColor: 'rgba(54, 162, 235, 1)',
-                borderWidth: 1
-            }, {
-                label: '发票数量',
-                data: data.counts,
-                backgroundColor: 'rgba(255, 99, 132, 0.5)',
-                borderColor: 'rgba(255, 99, 132, 1)',
-                borderWidth: 1,
-                yAxisID: 'y1'
-            }]
-        },
-        options: {
-            responsive: true,
-            scales: {
-                y: {
-                    beginAtZero: true,
-                    title: {
-                        display: true,
-                        text: '金额(元)'
-                    }
-                },
-                y1: {
-                    beginAtZero: true,
-                    position: 'right',
-                    title: {
-                        display: true,
-                        text: '数量'
-                    },
-                    grid: {
-                        drawOnChartArea: false
-                    }
-                }
-            }
-        }
-    });
-}
-```
-
-### 3. 数据导出
-
-系统支持多种格式数据导出，关键实现在`core/invoice_export.py`：
-
-```python
-def export_to_excel(invoices):
-    """
-    将发票数据导出为Excel文件
-    :param invoices: 发票数据列表
-    :return: Excel文件路径
-    """
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "发票数据"
-    
-    # 添加表头
-    headers = ['发票代码', '发票号码', '开票日期', '销售方', '购买方', '金额', '税额', '合计', '项目']
-    ws.append(headers)
-    
-    # 添加数据行
-    for invoice in invoices:
-        project_name = invoice.project.name if invoice.project else '未分类'
-        row = [
-            invoice.invoice_code,
-            invoice.invoice_number,
-            invoice.invoice_date.strftime('%Y-%m-%d') if invoice.invoice_date else '',
-            invoice.seller_name,
-            invoice.buyer_name,
-            invoice.total_amount - invoice.tax_amount if invoice.total_amount and invoice.tax_amount else 0,
-            invoice.tax_amount or 0,
-            invoice.total_amount or 0,
-            project_name
-        ]
-        ws.append(row)
-    
-    # 保存文件
-    filename = f"invoice_export_{datetime.now().strftime('%Y%m%d_%H%M%S')}.xlsx"
-    file_path = os.path.join(current_app.config['TEMP_FOLDER'], filename)
-    wb.save(file_path)
-    
-    return file_path
-```
-
-## 系统配置 | System Configuration
-
-系统配置通过`.env`文件和应用配置类实现：
-
-```python
-class Config:
-    """基础配置类"""
-    SECRET_KEY = os.environ.get('SECRET_KEY') or 'hard-to-guess-string'
-    SQLALCHEMY_DATABASE_URI = os.environ.get('DATABASE_URL') or \
-        'sqlite:///' + os.path.join(basedir, 'data', 'invoices.db')
-    SQLALCHEMY_TRACK_MODIFICATIONS = False
-    UPLOAD_FOLDER = os.path.join(basedir, 'app', 'static', 'uploads')
-    TEMP_FOLDER = os.path.join(basedir, 'app', 'static', 'temp')
-    ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'pdf'}
-    MAX_CONTENT_LENGTH = 16 * 1024 * 1024  # 16MB
-
-class DevelopmentConfig(Config):
-    """开发环境配置"""
-    DEBUG = True
-    
-class ProductionConfig(Config):
-    """生产环境配置"""
-    DEBUG = False
-```
-
-## 扩展性设计 | Extensibility Design
+## 扩展性设计
 
 系统设计考虑了以下扩展点：
 
@@ -382,4 +242,4 @@ class ProductionConfig(Config):
 
 3. **数据库扩展**：可以从SQLite迁移到MySQL/PostgreSQL等更强大的数据库系统，只需修改配置
 
-4. **身份认证系统**：预留了用户认证相关的扩展点，可以实现多用户支持 
+4. **多用户支持**：User模型已预留多用户扩展点，修改`MAX_USERS`即可启用

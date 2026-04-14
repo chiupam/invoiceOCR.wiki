@@ -1,159 +1,161 @@
-# 安装与部署指南 | Installation & Deployment Guide
+# 🚀 安装与部署指南
 
-本文档提供发票OCR管理系统的安装和部署详细步骤，包括开发环境搭建和生产环境部署的最佳实践。
+本文档提供发票OCR管理系统的两种部署方式：Docker部署和本地部署。
 
-## 环境要求 | Environment Requirements
+## 🐳 使用 Docker
 
-- Python 3.9+
-- SQLite 3.30+
-- 至少1GB RAM
-- 至少10GB磁盘空间（根据预期存储的发票数量可能需要更多）
+### 1️⃣ 准备工作
 
-## 本地安装 | Local Installation
+确保已安装Docker和Docker Compose：
+- [Docker安装指南](https://docs.docker.com/get-docker/)
+- [Docker Compose安装指南](https://docs.docker.com/compose/install/)
 
-### 获取代码
+### 2️⃣ 部署步骤
 
+#### (1) 克隆仓库并进入项目目录
 ```bash
-# 克隆仓库
 git clone https://github.com/chiupam/invoiceOCR.git
-
-# 进入项目目录
 cd invoiceOCR
 ```
 
-### 创建虚拟环境
+#### (2) 创建环境变量文件（可选）
+```bash
+cp .env.example .env
+# 仅需配置基本环境变量，API密钥通过Web界面配置
+```
+
+#### (3) 构建并启动容器
+```bash
+docker-compose up -d
+```
+
+#### (4) 访问应用
+浏览器访问 http://localhost:5001 即可使用应用。首次访问时，系统会引导您设置访问密码，登录后再配置腾讯云API密钥。
+
+### 3️⃣ 常用Docker命令
+
+- **查看容器日志**
+```bash
+docker-compose logs -f
+```
+
+- **停止容器**
+```bash
+docker-compose down
+```
+
+- **重新构建（更新代码后）**
+```bash
+docker-compose up -d --build
+```
+
+### 4️⃣ 使用预构建的Docker镜像
+
+我们提供了多个镜像源以适应不同地区用户的需求：
+
+#### 🔵 Docker Hub (推荐)
+
+```bash
+# 拉取最新版本
+docker pull chiupam/invoiceocr:latest
+
+# 拉取特定版本
+docker pull chiupam/invoiceocr:v1.3
+
+# 运行容器
+docker run -d -p 5001:5001 -v $(pwd)/data:/app/data --name invoice_ocr chiupam/invoiceocr:latest
+```
+
+#### 🔷 GitHub Container Registry
+
+```bash
+# 拉取最新版本
+docker pull ghcr.io/chiupam/invoiceocr:latest
+
+# 拉取特定版本
+docker pull ghcr.io/chiupam/invoiceocr:v1.3
+
+# 运行容器
+docker run -d -p 5001:5001 -v $(pwd)/data:/app/data --name invoice_ocr ghcr.io/chiupam/invoiceocr:latest
+```
+
+#### 💾 数据持久化
+
+上面的命令使用了卷挂载 `-v $(pwd)/data:/app/data` 来保证数据在容器重启后不会丢失。您可以根据需要修改本地路径。
+
+---
+
+## 💻 本地部署
+
+### 1️⃣ 克隆项目
+
+```bash
+git clone https://github.com/chiupam/invoiceOCR.git
+cd invoiceOCR
+```
+
+### 2️⃣ 创建并激活虚拟环境
 
 ```bash
 # 创建虚拟环境
 python3 -m venv .venv
 
-# 在Linux/macOS激活虚拟环境
+# 激活虚拟环境 (Linux/Mac)
 source .venv/bin/activate
 
-# 在Windows激活虚拟环境
+# 激活虚拟环境 (Windows)
 # .venv\Scripts\activate
 ```
 
-### 安装依赖
+激活后，命令行前面会出现`(.venv)`前缀，表示当前处于虚拟环境中。后续所有命令都应在此环境中执行。
+
+### 3️⃣ 安装依赖
 
 ```bash
-pip install -r requirements.txt
+# 确保在虚拟环境中执行
+(.venv) pip3 install -r requirements.txt
 ```
 
-### 初始化数据库
+### 4️⃣ 基本环境配置
+
+创建 `.env` 文件（可以复制 `.env.example` 并根据需要修改）：
 
 ```bash
-# 运行数据库初始化脚本
-python tools/db_init.py
+# 复制示例配置
+(.venv) cp .env.example .env
 ```
 
-### 配置腾讯云OCR接口
+注意：与旧版本不同，API密钥现在不需要在环境变量中配置，而是在Web界面中设置。
 
-1. 复制环境变量示例文件
-```bash
-cp .env.example .env
-```
-
-2. 编辑`.env`文件，添加您的腾讯云API密钥
-```
-TENCENTCLOUD_SECRET_ID=your_secret_id
-TENCENTCLOUD_SECRET_KEY=your_secret_key
-```
-
-### 启动应用
+### 5️⃣ 运行应用
 
 ```bash
-# 开发模式运行
-flask run
+(.venv) python3 run.py
 ```
 
-应用将在 http://127.0.0.1:5001 运行。
+应用将在 http://127.0.0.1:5001/ 运行。首次运行时，系统会自动初始化数据库并引导您完成必要的设置。
 
-## Docker部署 | Docker Deployment
+### 6️⃣ 首次访问配置
 
-### 使用预构建镜像（推荐）
+首次访问系统时，会自动跳转到密码设置页面：
 
-1. **拉取镜像**
+1. 设置访问密码（至少8位，需包含字母和数字）
+2. 设置成功后自动登录，进入系统首页
+3. 前往「系统设置」配置腾讯云OCR API密钥（SecretId和SecretKey）
+   - 可在[腾讯云控制台](https://console.cloud.tencent.com/cam/capi)获取
+   - 需要开通腾讯云OCR服务（增值税发票识别）
+
+配置完成后，即可开始使用系统的所有功能。
+
+### 7️⃣ 退出虚拟环境（完成使用后）
 
 ```bash
-docker pull chiupam/invoiceocr:latest
+(.venv) deactivate
 ```
 
-2. **运行容器**
+---
 
-```bash
-docker run -d \
-  --name invoiceocr \
-  -p 5001:5001 \
-  -v $(pwd)/data:/app/data \
-  -v $(pwd)/uploads:/app/app/static/uploads \
-  -e TENCENTCLOUD_SECRET_ID=your_secret_id \
-  -e TENCENTCLOUD_SECRET_KEY=your_secret_key \
-  --restart always \
-  chiupam/invoiceocr:latest
-```
-
-应用将在 http://localhost:5001 运行。
-
-### 使用Docker Compose
-
-1. 创建`docker-compose.yml`文件:
-
-```yaml
-version: '3.8'
-
-services:
-  invoiceocr:
-    image: chiupam/invoiceocr:latest
-    container_name: invoiceocr
-    restart: always
-    ports:
-      - "5001:5001"
-    volumes:
-      - ./data:/app/data
-      - ./uploads:/app/app/static/uploads
-    environment:
-      - FLASK_ENV=production
-      - TENCENTCLOUD_SECRET_ID=your_secret_id
-      - TENCENTCLOUD_SECRET_KEY=your_secret_key
-```
-
-2. 启动服务:
-
-```bash
-docker-compose up -d
-```
-
-### 自行构建Docker镜像
-
-如果需要自定义，可以构建自己的镜像:
-
-```bash
-git clone https://github.com/chiupam/invoiceOCR.git
-cd invoiceOCR
-docker build -t your-registry/invoiceocr:custom .
-```
-
-## 生产环境部署 | Production Deployment
-
-### 部署选项
-
-发票OCR管理系统提供以下几种生产环境部署方式：
-
-1. **Docker部署**（推荐）
-   - 最简单、最一致的部署方式
-   - 适合各种操作系统和环境
-   - 支持水平扩展
-
-2. **传统部署**
-   - 直接在服务器上运行Python应用
-   - 需要更多手动配置
-   - 适合自定义环境要求
-
-3. **反向代理部署**
-   - 结合Nginx/Apache作为前端代理
-   - 提供额外的安全性和性能优化
-   - 适合生产环境和多应用部署
+## 🏭 生产环境部署
 
 ### 使用Gunicorn部署
 
@@ -234,110 +236,21 @@ sudo nginx -t
 sudo systemctl restart nginx
 ```
 
-## HTTPS配置 | HTTPS Configuration
+### HTTPS配置
 
-强烈建议在生产环境中使用HTTPS加密通信。
-
-### 使用Let's Encrypt
-
-1. **安装Certbot**
+强烈建议在生产环境中使用HTTPS加密通信。使用Let's Encrypt：
 
 ```bash
 sudo apt install certbot python3-certbot-nginx
-```
-
-2. **获取证书并配置Nginx**
-
-```bash
 sudo certbot --nginx -d your-domain.com
 ```
 
-## 数据备份策略 | Backup Strategy
+---
 
-### 自动备份
+## ❓ 常见问题解决
 
-1. **创建备份脚本**
-
-```bash
-#!/bin/bash
-TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-BACKUP_DIR="/path/to/backups"
-DB_FILE="/path/to/data/invoices.db"
-UPLOADS_DIR="/path/to/app/static/uploads"
-
-# 备份数据库
-sqlite3 $DB_FILE ".backup '$BACKUP_DIR/invoices_$TIMESTAMP.db'"
-
-# 备份上传文件
-tar -czf $BACKUP_DIR/uploads_$TIMESTAMP.tar.gz $UPLOADS_DIR
-
-# 保留最近30天的备份
-find $BACKUP_DIR -name "invoices_*.db" -mtime +30 -delete
-find $BACKUP_DIR -name "uploads_*.tar.gz" -mtime +30 -delete
-```
-
-2. **设置定时任务**
-
-```bash
-0 1 * * * /path/to/backup.sh
-```
-
-## 安全注意事项 | Security Considerations
-
-### API密钥保护
-
-腾讯云OCR API密钥是敏感信息，确保采取以下措施:
-
-1. 不要在代码或配置文件中硬编码API密钥
-2. 使用环境变量或安全的密钥管理服务
-3. 限制密钥的权限范围
-4. 定期轮换API密钥
-
-### 文件上传安全
-
-1. **验证文件类型**
-   - 检查MIME类型而不仅仅是文件扩展名
-   - 使用文件内容特征验证文件类型
-
-2. **限制文件大小**
-   - 在应用配置中设置最大上传大小
-   - 在Web服务器配置中设置请求体大小限制
-
-## 性能优化 | Performance Optimization
-
-### 缓存配置
-
-可以使用Flask-Caching扩展添加缓存支持:
-
-```python
-from flask_caching import Cache
-
-cache = Cache(config={'CACHE_TYPE': 'SimpleCache'})
-
-def create_app():
-    app = Flask(__name__)
-    cache.init_app(app)
-    
-    # ...
-    
-    return app
-
-# 使用缓存
-@app.route('/api/statistics')
-@cache.cached(timeout=300)  # 缓存5分钟
-def get_statistics():
-    # 实现...
-```
-
-### 数据库优化
-
-对于SQLite数据库，启用WAL模式可以提高并发性能:
-
-```python
-def init_app(app):
-    with app.app_context():
-        if db.engine.name == 'sqlite':
-            db.session.execute('PRAGMA journal_mode = WAL')
-            db.session.execute('PRAGMA synchronous = NORMAL')
-            db.session.commit()
-``` 
+- **依赖安装失败**：尝试更新pip后再安装 `python3 -m pip install --upgrade pip`
+- **数据库初始化错误**：确认是否有足够权限创建文件，或检查data目录是否存在
+- **OCR识别失败**：检查`.env`文件中的腾讯云API密钥是否正确
+- **端口被占用**：检查5001端口是否被其他程序占用，或修改运行端口
+- **Docker容器启动失败**：检查Docker服务是否正常运行，查看容器日志排查问题
